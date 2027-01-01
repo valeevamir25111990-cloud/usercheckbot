@@ -55,78 +55,67 @@ def check_username(username: str):
     if "if you have telegram, you can contact" in text and "right away" in text:
         return "free", u
 
-    if re.search(r'property="og:title"', r.text) or "tgme_page_title" in r.text:
+    if f"telegram: contact @{u}" in text:
+        return "free", u
+
+    if "tgme_page_photo" in text or "tgme_page_description" in text:
         return "taken", u
 
-    if f"@{u}".lower() in text and ("tgme_page_extra" in text or "tgme_page_description" in text):
+    if re.search(r'property="og:title"', r.text):
         return "taken", u
 
     return "unknown", u
 
 
 def gen_variants(base: str):
-    """Генерит похожие варианты ника."""
     variants = set()
-    words = ["pro", "dev", "top", "real", "neo", "x", "tg", "bot", "ru", "me", "best", "official"]
-    nums = ["1", "7", "77", "2025", "2026", "13", "99", "007", "24", "666"]
+    nums = ["1", "2", "3", "7", "77", "99", "13", "007", "666", "777", "2025", "2026"]
+    words = ["pro", "dev", "top", "real", "neo", "x", "tg", "ru", "me", "best", "official", "online"]
 
-    # 1) числа в конец
     for n in nums:
-        v = (base + n)[:32]
-        if len(v) >= 5:
-            variants.add(v)
+        variants.add((base + n)[:32])
+        variants.add((n + base)[:32])
+        variants.add((base + "_" + n)[:32])
+        variants.add((base + "_" + n + "x")[:32])
 
-    # 2) числа в начало
-    for n in nums[:4]:
-        v = (n + base)[:32]
-        if len(v) >= 5:
-            variants.add(v)
-
-    # 3) слова в конец
     for w in words:
-        v = (base + "_" + w)[:32]
-        if len(v) >= 5:
-            variants.add(v)
+        variants.add((base + "_" + w)[:32])
+        variants.add((w + "_" + base)[:32])
+        variants.add((base + w)[:32])
+        variants.add((w + base)[:32])
 
-    # 4) слова в начало
-    for w in words[:5]:
-        v = (w + "_" + base)[:32]
-        if len(v) >= 5:
-            variants.add(v)
-
-    # 5) с подчёркиванием + числа
-    for n in nums[:5]:
-        v = (base + "_" + n)[:32]
-        if len(v) >= 5:
-            variants.add(v)
-
-    # 6) замена букв на цифры (leet)
     leet_map = {"a": "4", "e": "3", "i": "1", "o": "0", "s": "5", "t": "7"}
     leet = base
     for k, v in leet_map.items():
         leet = leet.replace(k, v)
+
     if leet != base:
         variants.add(leet[:32])
         variants.add((leet + "1")[:32])
-
-    # 7) если base длиннее 20 — обрезаем и добавляем суффикс
-    if len(base) > 20:
-        variants.add((base[:20] + "_x")[:32])
-        variants.add((base[:20] + "1")[:32])
+        variants.add((leet + "_x")[:32])
 
     return [v for v in variants if re.fullmatch(r"[A-Za-z0-9_]{5,32}", v)]
 
 
 def find_free_variants(base: str, need: int = 5):
-    """Перебирает варианты и возвращает первые свободные."""
     variants = gen_variants(base)
     free = []
+    maybe = []
+
     for v in variants:
         status, _ = check_username(v)
         if status == "free":
             free.append(v)
+        elif status == "unknown":
+            maybe.append(v)
         if len(free) >= need:
             break
+
+    for v in maybe:
+        if len(free) >= need:
+            break
+        free.append(v + " (?)")
+
     return free
 
 
@@ -167,12 +156,23 @@ def handle(message):
     if status == "taken":
         send(chat_id, f"❌ <b>@{u} занят</b>\nПодбираю похожие свободные варианты...")
         free = find_free_variants(u, need=5)
+
         if not free:
             send(chat_id, "😔 Не нашёл свободных похожих. Попробуй другое основание.")
             return
+
+        exact = [v for v in free if not v.endswith("(?)")]
+        maybe = [v for v in free if v.endswith("(?)")]
+
         lines = [f"✅ <b>Свободные варианты по «{u}»:</b>"]
-        for v in free:
+        for v in exact:
             lines.append(f"• <code>@{v}</code>")
+
+        if maybe:
+            lines.append("\n<i>Возможно свободны (проверь вручную):</i>")
+            for v in maybe:
+                lines.append(f"• <code>@{v.replace(' (?)', '')}</code> (?)")
+
         send(chat_id, "\n".join(lines), reply_markup=MENU)
         return
 
