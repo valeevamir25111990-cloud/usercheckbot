@@ -64,6 +64,72 @@ def check_username(username: str):
     return "unknown", u
 
 
+def gen_variants(base: str):
+    """Генерит похожие варианты ника."""
+    variants = set()
+    words = ["pro", "dev", "top", "real", "neo", "x", "tg", "bot", "ru", "me", "best", "official"]
+    nums = ["1", "7", "77", "2025", "2026", "13", "99", "007", "24", "666"]
+
+    # 1) числа в конец
+    for n in nums:
+        v = (base + n)[:32]
+        if len(v) >= 5:
+            variants.add(v)
+
+    # 2) числа в начало
+    for n in nums[:4]:
+        v = (n + base)[:32]
+        if len(v) >= 5:
+            variants.add(v)
+
+    # 3) слова в конец
+    for w in words:
+        v = (base + "_" + w)[:32]
+        if len(v) >= 5:
+            variants.add(v)
+
+    # 4) слова в начало
+    for w in words[:5]:
+        v = (w + "_" + base)[:32]
+        if len(v) >= 5:
+            variants.add(v)
+
+    # 5) с подчёркиванием + числа
+    for n in nums[:5]:
+        v = (base + "_" + n)[:32]
+        if len(v) >= 5:
+            variants.add(v)
+
+    # 6) замена букв на цифры (leet)
+    leet_map = {"a": "4", "e": "3", "i": "1", "o": "0", "s": "5", "t": "7"}
+    leet = base
+    for k, v in leet_map.items():
+        leet = leet.replace(k, v)
+    if leet != base:
+        variants.add(leet[:32])
+        variants.add((leet + "1")[:32])
+
+    # 7) если base длиннее 20 — обрезаем и добавляем суффикс
+    if len(base) > 20:
+        variants.add((base[:20] + "_x")[:32])
+        variants.add((base[:20] + "1")[:32])
+
+    return [v for v in variants if re.fullmatch(r"[A-Za-z0-9_]{5,32}", v)]
+
+
+def find_free_variants(base: str, need: int = 5):
+    """Перебирает варианты и возвращает первые свободные."""
+    variants = gen_variants(base)
+    free = []
+    for v in variants:
+        status, _ = check_username(v)
+        if status == "free":
+            free.append(v)
+        if len(free) >= need:
+            break
+    return free
+
+
 def handle(message):
     chat_id = message["chat"]["id"]
     text = (message.get("text") or "").strip()
@@ -72,8 +138,9 @@ def handle(message):
         send(
             chat_id,
             "👋 <b>Привет!</b>\n\n"
-            "Пришли <b>юзернейм</b> (с @ или без) — проверю, занят он или свободен.\n\n"
-            "<i>Например: <code>@durov</code> или <code>spectral_test_123</code></i>",
+            "Пришли <b>юзернейм</b> (с @ или без) — проверю, занят он или свободен.\n"
+            "Если занят — подберу несколько свободных похожих.\n\n"
+            "<i>Например: <code>@durov</code></i>",
             reply_markup=MENU,
         )
         return
@@ -85,16 +152,31 @@ def handle(message):
     send(chat_id, f"🔎 <i>Проверяю @{text.lstrip('@')}...</i>")
     status, u = check_username(text)
 
-    if status == "taken":
-        send(chat_id, f"❌ <b>@{u} занят</b>\nКто-то уже владеет этим юзернеймом.")
-    elif status == "free":
+    if status == "free":
         send(chat_id, f"✅ <b>@{u} свободен</b>\nМожно регистрировать.")
-    elif status == "invalid":
+        return
+
+    if status == "invalid":
         send(chat_id, f"⚠️ <b>@{u} — некорректный</b>\n5–32 символа: a-z, 0-9, _.")
-    elif status == "error":
+        return
+
+    if status == "error":
         send(chat_id, "😔 Не удалось проверить (сеть). Попробуй ещё раз.")
-    else:
-        send(chat_id, f"🤔 <b>@{u}</b> — не смог определить точно.\nПроверь вручную: https://t.me/{u}")
+        return
+
+    if status == "taken":
+        send(chat_id, f"❌ <b>@{u} занят</b>\nПодбираю похожие свободные варианты...")
+        free = find_free_variants(u, need=5)
+        if not free:
+            send(chat_id, "😔 Не нашёл свободных похожих. Попробуй другое основание.")
+            return
+        lines = [f"✅ <b>Свободные варианты по «{u}»:</b>"]
+        for v in free:
+            lines.append(f"• <code>@{v}</code>")
+        send(chat_id, "\n".join(lines), reply_markup=MENU)
+        return
+
+    send(chat_id, f"🤔 <b>@{u}</b> — не смог определить точно.\nПроверь вручную: https://t.me/{u}")
 
 
 def bot_loop():
