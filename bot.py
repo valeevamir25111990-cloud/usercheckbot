@@ -40,9 +40,12 @@ def check_username(username: str):
     if not re.fullmatch(r"[A-Za-z0-9_]{5,32}", u):
         return "invalid", u
 
-    url = f"https://t.me/{u}"
     try:
-        r = requests.get(url, timeout=15, headers={"User-Agent": "Mozilla/5.0"})
+        r = requests.get(
+            f"https://t.me/{u}",
+            timeout=15,
+            headers={"User-Agent": "Mozilla/5.0"},
+        )
     except Exception as e:
         print("t.me error:", e, flush=True)
         return "error", u
@@ -50,19 +53,23 @@ def check_username(username: str):
     if r.status_code == 404:
         return "free", u
 
-    text = r.text.lower()
+    text = r.text
+    low = text.lower()
 
-    if "if you have telegram, you can contact" in text and "right away" in text:
+    m = re.search(r'<meta property="og:title" content="([^"]*)"', text)
+    og_title = (m.group(1) if m else "").lower()
+
+    if "telegram: contact @" in og_title:
         return "free", u
 
-    if f"telegram: contact @{u}" in text:
+    if "tgme_page_description" in low or "tgme_page_photo" in low:
+        return "taken", u
+
+    if og_title and "contact @" not in og_title:
+        return "taken", u
+
+    if "right away" in low and "contact" in low:
         return "free", u
-
-    if "tgme_page_photo" in text or "tgme_page_description" in text:
-        return "taken", u
-
-    if re.search(r'property="og:title"', r.text):
-        return "taken", u
 
     return "unknown", u
 
